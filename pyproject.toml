@@ -1,0 +1,17 @@
+[project]
+name = "helpdesk_custom"
+authors = [
+    { name = "Aionion Capital", email = "clientcare@aionioncapital.com" }
+]
+description = "Custom Helpdesk overrides for Clientcare sender display name and email reply attribution"
+requires-python = ">=3.10"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = []
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0"
