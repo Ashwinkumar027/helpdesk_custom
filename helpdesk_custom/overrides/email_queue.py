@@ -1,4 +1,5 @@
 import email
+import re
 from email import encoders
 
 import frappe
@@ -141,8 +142,11 @@ class HelpdeskCustomEmailQueue(EmailQueue):
             f"On {date_str} {disp_name} &lt;{clean_email}&gt; wrote:"
             "</div>"
         )
-        styled_bq = '<blockquote style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex;">'
-        marker = '<p class="reply-to-content"></p><blockquote>'
+        marker_re = re.compile(
+            r'(<p\b[^>]*class="reply-to-content"[^>]*>\s*</p>\s*)(<blockquote\b[^>]*>)',
+            re.IGNORECASE,
+        )
+        bq_re = re.compile(r'(<blockquote\b[^>]*>)', re.IGNORECASE)
 
         for part in mime.walk():
             if part.get_content_type() != "text/html":
@@ -157,10 +161,10 @@ class HelpdeskCustomEmailQueue(EmailQueue):
                 continue
 
             new_html = None
-            if marker in html:
-                new_html = html.replace(marker, '<p class="reply-to-content"></p>' + attr_html + styled_bq, 1)
-            elif "<blockquote>" in html and "gmail_attr" not in html:
-                new_html = html.replace("<blockquote>", attr_html + styled_bq, 1)
+            if marker_re.search(html):
+                new_html = marker_re.sub(lambda m: m.group(1) + attr_html + m.group(2), html, count=1)
+            elif "gmail_attr" not in html and bq_re.search(html):
+                new_html = bq_re.sub(lambda m: attr_html + m.group(1), html, count=1)
 
             if new_html and new_html != html:
                 if "Content-Transfer-Encoding" in part:
