@@ -1,6 +1,5 @@
 import email
 from email import encoders
-from email.header import Header
 
 import frappe
 from frappe.email.doctype.email_queue.email_queue import EmailQueue
@@ -31,7 +30,11 @@ class HelpdeskCustomEmailQueue(EmailQueue):
             else:
                 mime["From"] = CLIENTCARE_FROM
 
-            # 2. Inject Gmail-style "On <date> <sender> wrote:" into HTML part for Clientcare ticket replies
+            # 2. Ensure To header is present when expose_recipients == "header" (never expose CC or BCC in To)
+            if self.expose_recipients == "header":
+                self._ensure_to_header(mime)
+
+            # 3. Inject Gmail-style "On <date> <sender> wrote:" into HTML part for Clientcare ticket replies
             if self.reference_doctype == "HD Ticket" and self.reference_name:
                 self._inject_reply_attribution(mime)
 
@@ -47,6 +50,42 @@ class HelpdeskCustomEmailQueue(EmailQueue):
                     for line in hdr_block.split(line_sep)
                 ]
                 self.message = line_sep.join(new_lines) + sep + body_block
+
+    def _ensure_to_header(self, mime):
+        # If explicit X-Clientcare-To header was passed (e.g. from forward_hd_ticket), use it and remove helper header
+        if "X-Clientcare-To" in mime:
+            to_val = mime.get("X-Clientcare-To")
+            del mime["X-Clientcare-To"]
+            if to_val:
+                if "To" in mime:
+                    mime.replace_header("To", to_val)
+                else:
+                    mime["To"] = to_val
+            return
+
+        existing_to = (mime.get("To") or "").strip()
+        if existing_to and existing_to != "<!--recipient-->":
+            return
+
+        cc_set = set()
+        if self.show_as_cc:
+            for c in self.show_as_cc.split(","):
+                c_clean = c.strip().lower()
+                if c_clean:
+                    cc_set.add(c_clean)
+
+        to_list = []
+        for r in self.get("recipients") or []:
+            rec = (r.get("recipient") or "").strip()
+            if rec and rec.lower() not in cc_set and rec not in to_list:
+                to_list.append(rec)
+
+        if to_list:
+            to_str = ", ".join(to_list)
+            if "To" in mime:
+                mime.replace_header("To", to_str)
+            else:
+                mime["To"] = to_str
 
     def _inject_reply_attribution(self, mime):
         team = frappe.db.get_value("HD Ticket", self.reference_name, "agent_group")
@@ -82,7 +121,6 @@ class HelpdeskCustomEmailQueue(EmailQueue):
             disp_name = CLIENTCARE_NAME
             clean_email = CLIENTCARE_EMAIL
         elif clean_email.lower() in ("admin@example.com", "administrator"):
-            # Fallback to ticket's raised_by if initial portal comm was logged as Administrator
             tk = frappe.db.get_value(
                 "HD Ticket", self.reference_name, ["raised_by", "custom_customer_name"], as_dict=True
             )
